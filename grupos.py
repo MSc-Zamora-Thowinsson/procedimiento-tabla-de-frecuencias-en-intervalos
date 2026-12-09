@@ -163,6 +163,14 @@ def inicializar_db():
             PRIMARY KEY (grupo, aprendiz)
         )
     """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS ausentes_examen (
+            grupo TEXT NOT NULL,
+            aprendiz TEXT NOT NULL,
+            fecha_registro TEXT NOT NULL,
+            PRIMARY KEY (grupo, aprendiz)
+        )
+    """)
 
     # Migración segura por si existe una base previa
     cur.execute("PRAGMA table_info(entregas)")
@@ -224,6 +232,32 @@ def validar_credenciales_aprendiz(
     return bool(doc_vigente) and tipo_vigente == tipo_user and doc_vigente == doc_user
 
 
+# --- GESTIÓN DE BLOQUEO POR INASISTENCIA ---
+def esta_ausente(grupo: str, aprendiz: str) -> bool:
+    """Verifica si el aprendiz fue marcado como ausente en la sesión actual."""
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT COUNT(*) FROM ausentes_examen WHERE grupo = ? AND aprendiz = ?",
+        (grupo, aprendiz),
+    )
+    bloqueado = cur.fetchone()[0] > 0
+    conn.close()
+    return bloqueado
+
+
+def obtener_ausentes_grupo(grupo: str) -> list[str]:
+    """Devuelve la lista de aprendices marcados como ausentes en el grupo."""
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("SELECT aprendiz FROM ausentes_examen WHERE grupo = ? ORDER BY aprendiz", (grupo,))
+    lista = [fila[0] for fila in cur.fetchall()]
+    conn.close()
+    return lista
+
+
 # --- GESTIÓN DE EXCUSAS MÉDICAS (HABILITACIÓN INDIVIDUAL SIN RE-SORTEO) ---
 def autorizar_excusa_medica(grupo: str, aprendiz: str, autorizado: bool, observacion: str = ""):
     """Activa o desactiva la autorización individual por incapacidad médica sin tocar las parejas."""
@@ -241,6 +275,11 @@ def autorizar_excusa_medica(grupo: str, aprendiz: str, autorizado: bool, observa
                 fecha_autorizacion = excluded.fecha_autorizacion
             """,
             (grupo, aprendiz, observacion.strip(), datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        )
+        # Levanta el bloqueo de ausencia automáticamente si el aprendiz fue marcado ausente antes
+        cur.execute(
+            "DELETE FROM ausentes_examen WHERE grupo = ? AND aprendiz = ?",
+            (grupo, aprendiz),
         )
     else:
         cur.execute(
@@ -301,6 +340,14 @@ def generar_parejas_grupo(
         return
 
     cur.execute("DELETE FROM parejas WHERE grupo = ?", (grupo,))
+    if forzar_nuevo:
+        cur.execute("DELETE FROM ausentes_examen WHERE grupo = ?", (grupo,))
+        for ausente in (ausentes or []):
+            cur.execute(
+                "INSERT INTO ausentes_examen (grupo, aprendiz, fecha_registro) VALUES (?, ?, ?)",
+                (grupo, ausente, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+            )
+
     ausentes_set = set(ausentes or [])
     disponibles = [a for a in GRUPOS[grupo] if a not in ausentes_set]
 
