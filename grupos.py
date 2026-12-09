@@ -295,3 +295,11 @@ def obtener_todas_las_entregas() -> pd.DataFrame:
     df = pd.read_sql_query("SELECT * FROM entregas ORDER BY fecha_hora DESC", conn)
     conn.close()
     return df
+
+def eliminar_entrega(entrega_id: int):
+    """Elimina una entrega específica por su ID para permitir que el aprendiz vuelva a subir el archivo."""
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM entregas WHERE id = ?", (entrega_id,))
+    conn.commit()
+    conn.close()
