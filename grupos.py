@@ -153,6 +153,16 @@ def inicializar_db():
             PRIMARY KEY (grupo, aprendiz)
         )
     """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS excusas_medicas (
+            grupo TEXT NOT NULL,
+            aprendiz TEXT NOT NULL,
+            autorizado INTEGER NOT NULL DEFAULT 1,
+            observacion TEXT,
+            fecha_autorizacion TEXT NOT NULL,
+            PRIMARY KEY (grupo, aprendiz)
+        )
+    """)
 
     # Migración segura por si existe una base previa
     cur.execute("PRAGMA table_info(entregas)")
@@ -212,6 +222,66 @@ def validar_credenciales_aprendiz(
     tipo_user = str(tipo_ingresado).strip().upper()
     doc_user = str(documento_ingresado).strip().replace(".", "").replace(" ", "")
     return bool(doc_vigente) and tipo_vigente == tipo_user and doc_vigente == doc_user
+
+
+# --- GESTIÓN DE EXCUSAS MÉDICAS (HABILITACIÓN INDIVIDUAL SIN RE-SORTEO) ---
+def autorizar_excusa_medica(grupo: str, aprendiz: str, autorizado: bool, observacion: str = ""):
+    """Activa o desactiva la autorización individual por incapacidad médica sin tocar las parejas."""
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    if autorizado:
+        cur.execute(
+            """
+            INSERT INTO excusas_medicas (grupo, aprendiz, autorizado, observacion, fecha_autorizacion)
+            VALUES (?, ?, 1, ?, ?)
+            ON CONFLICT(grupo, aprendiz) DO UPDATE SET
+                autorizado = 1,
+                observacion = excluded.observacion,
+                fecha_autorizacion = excluded.fecha_autorizacion
+            """,
+            (grupo, aprendiz, observacion.strip(), datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        )
+    else:
+        cur.execute(
+            "DELETE FROM excusas_medicas WHERE grupo = ? AND aprendiz = ?",
+            (grupo, aprendiz),
+        )
+    conn.commit()
+    conn.close()
+
+
+def tiene_excusa_autorizada(grupo: str, aprendiz: str) -> bool:
+    """Verifica si el aprendiz tiene permiso activo por excusa médica."""
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT autorizado FROM excusas_medicas WHERE grupo = ? AND aprendiz = ?",
+        (grupo, aprendiz),
+    )
+    fila = cur.fetchone()
+    conn.close()
+    return bool(fila and fila[0] == 1)
+
+
+def obtener_excusas_autorizadas() -> pd.DataFrame:
+    """Lista los aprendices con autorización por incapacidad médica."""
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    df = pd.read_sql_query(
+        """
+        SELECT grupo AS Grupo, aprendiz AS Aprendiz,
+               COALESCE(NULLIF(observacion, ''), 'Incapacidad médica verificada') AS Observación,
+               fecha_autorizacion AS 'Fecha Autorización'
+        FROM excusas_medicas
+        WHERE autorizado = 1
+        ORDER BY fecha_autorizacion DESC
+        """,
+        conn,
+    )
+    conn.close()
+    return df
 
 
 # --- GESTIÓN DE PAREJAS ---
