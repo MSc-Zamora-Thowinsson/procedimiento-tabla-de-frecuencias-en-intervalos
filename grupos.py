@@ -7,6 +7,8 @@ from datetime import datetime
 import pandas as pd
 
 DB_PATH = "examen_estadistica.db"
+_DB_INICIALIZADA = False
+_CACHE_ESTADO = {"ts": 0.0, "data": None}
 
 # Registro oficial de aprendices por ficha: (Tipo_Doc, Numero_Doc)
 REGISTRO_APRENDICES = {
@@ -99,8 +101,20 @@ REGISTRO_APRENDICES = {
 GRUPOS = {grupo: list(aprendices.keys()) for grupo, aprendices in REGISTRO_APRENDICES.items()}
 
 
+def _conectar():
+    """Abre conexión SQLite segura para múltiples usuarios concurrentes."""
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=30000;")
+    return conn
+
+
 def inicializar_db():
-    conn = sqlite3.connect(DB_PATH)
+    global _DB_INICIALIZADA
+    if _DB_INICIALIZADA:
+        return
+
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute("""
         CREATE TABLE IF NOT EXISTS parejas (
@@ -172,7 +186,6 @@ def inicializar_db():
         )
     """)
 
-    # Migración segura por si existe una base previa
     cur.execute("PRAGMA table_info(entregas)")
     columnas = {fila[1] for fila in cur.fetchall()}
     if "nombre_archivo" not in columnas:
@@ -182,13 +195,13 @@ def inicializar_db():
 
     conn.commit()
     conn.close()
+    _DB_INICIALIZADA = True
 
 
 # --- GESTIÓN DE DOCUMENTOS (TI -> CC) ---
 def obtener_documento_vigente(grupo: str, aprendiz: str) -> tuple[str, str]:
-    """Devuelve (tipo_doc, numero_doc) vigente, priorizando actualizaciones aprobadas por el instructor."""
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute(
         "SELECT tipo_doc, numero_doc FROM documentos_actualizados WHERE grupo = ? AND aprendiz = ?",
@@ -202,10 +215,9 @@ def obtener_documento_vigente(grupo: str, aprendiz: str) -> tuple[str, str]:
 
 
 def actualizar_documento_aprendiz(grupo: str, aprendiz: str, nuevo_numero: str, nuevo_tipo: str = "CC"):
-    """Permite al instructor aprobar el cambio de TI a CC para que el aprendiz ingrese con su cédula."""
     inicializar_db()
     numero_limpio = str(nuevo_numero).strip().replace(".", "").replace(" ", "")
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute(
         """
@@ -225,7 +237,6 @@ def actualizar_documento_aprendiz(grupo: str, aprendiz: str, nuevo_numero: str, 
 def validar_credenciales_aprendiz(
     grupo: str, aprendiz: str, tipo_ingresado: str, documento_ingresado: str
 ) -> bool:
-    """Verifica que el tipo y número de documento coincidan con el registro oficial o la CC aprobada."""
     tipo_vigente, doc_vigente = obtener_documento_vigente(grupo, aprendiz)
     tipo_user = str(tipo_ingresado).strip().upper()
     doc_user = str(documento_ingresado).strip().replace(".", "").replace(" ", "")
@@ -234,9 +245,8 @@ def validar_credenciales_aprendiz(
 
 # --- GESTIÓN DE BLOQUEO POR INASISTENCIA ---
 def esta_ausente(grupo: str, aprendiz: str) -> bool:
-    """Verifica si el aprendiz fue marcado como ausente en la sesión actual."""
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute(
         "SELECT COUNT(*) FROM ausentes_examen WHERE grupo = ? AND aprendiz = ?",
@@ -248,9 +258,8 @@ def esta_ausente(grupo: str, aprendiz: str) -> bool:
 
 
 def obtener_ausentes_grupo(grupo: str) -> list[str]:
-    """Devuelve la lista de aprendices marcados como ausentes en el grupo."""
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute("SELECT aprendiz FROM ausentes_examen WHERE grupo = ? ORDER BY aprendiz", (grupo,))
     lista = [fila[0] for fila in cur.fetchall()]
@@ -260,9 +269,8 @@ def obtener_ausentes_grupo(grupo: str) -> list[str]:
 
 # --- GESTIÓN DE EXCUSAS MÉDICAS (HABILITACIÓN INDIVIDUAL SIN RE-SORTEO) ---
 def autorizar_excusa_medica(grupo: str, aprendiz: str, autorizado: bool, observacion: str = ""):
-    """Activa o desactiva la autorización individual por incapacidad médica sin tocar las parejas."""
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     if autorizado:
         cur.execute(
@@ -276,7 +284,6 @@ def autorizar_excusa_medica(grupo: str, aprendiz: str, autorizado: bool, observa
             """,
             (grupo, aprendiz, observacion.strip(), datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
         )
-        # Levanta el bloqueo de ausencia automáticamente si el aprendiz fue marcado ausente antes
         cur.execute(
             "DELETE FROM ausentes_examen WHERE grupo = ? AND aprendiz = ?",
             (grupo, aprendiz),
@@ -291,9 +298,8 @@ def autorizar_excusa_medica(grupo: str, aprendiz: str, autorizado: bool, observa
 
 
 def tiene_excusa_autorizada(grupo: str, aprendiz: str) -> bool:
-    """Verifica si el aprendiz tiene permiso activo por excusa médica."""
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute(
         "SELECT autorizado FROM excusas_medicas WHERE grupo = ? AND aprendiz = ?",
@@ -305,9 +311,8 @@ def tiene_excusa_autorizada(grupo: str, aprendiz: str) -> bool:
 
 
 def obtener_excusas_autorizadas() -> pd.DataFrame:
-    """Lista los aprendices con autorización por incapacidad médica."""
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     df = pd.read_sql_query(
         """
         SELECT grupo AS Grupo, aprendiz AS Aprendiz,
@@ -331,7 +336,7 @@ def generar_parejas_grupo(
     semilla: int = 20261,
 ):
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
 
     cur.execute("SELECT COUNT(*) FROM parejas WHERE grupo = ?", (grupo,))
@@ -377,7 +382,7 @@ def asegurar_todas_las_parejas():
 
 def obtener_asignacion_aprendiz(grupo: str, aprendiz: str) -> dict:
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute(
         "SELECT aprendiz_1, aprendiz_2, modalidad FROM parejas WHERE grupo = ? AND (aprendiz_1 = ? OR aprendiz_2 = ?)",
@@ -398,7 +403,7 @@ def obtener_asignacion_aprendiz(grupo: str, aprendiz: str) -> dict:
 
 def obtener_tabla_parejas(grupo: str) -> pd.DataFrame:
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     df = pd.read_sql_query(
         "SELECT id AS Equipo, grupo AS Grupo, aprendiz_1 AS 'Integrante 1', "
         "COALESCE(aprendiz_2, '--- (Individual) ---') AS 'Integrante 2', modalidad AS Modalidad "
@@ -414,34 +419,44 @@ def obtener_tabla_parejas(grupo: str) -> pd.DataFrame:
 def configurar_temporizador(minutos: int, pin_aula: str):
     inicializar_db()
     fin_ts = time.time() + (minutos * 60)
-    conn = sqlite3.connect(DB_PATH)
+    pin_limpio = pin_aula.strip().upper()
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute(
         "UPDATE control_examen SET activo = 1, fin_timestamp = ?, pin_aula = ? WHERE id = 1",
-        (fin_ts, pin_aula.strip().upper()),
+        (fin_ts, pin_limpio),
     )
     conn.commit()
     conn.close()
+    _CACHE_ESTADO["ts"] = time.time()
+    _CACHE_ESTADO["data"] = (1, fin_ts, pin_limpio)
 
 
 def detener_temporizador():
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute("UPDATE control_examen SET activo = 0, fin_timestamp = 0 WHERE id = 1")
     conn.commit()
     conn.close()
+    _CACHE_ESTADO["ts"] = time.time()
+    _CACHE_ESTADO["data"] = (0, 0.0, "SENA")
 
 
 def obtener_estado_examen() -> dict:
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("SELECT activo, fin_timestamp, pin_aula FROM control_examen WHERE id = 1")
-    activo, fin_ts, pin_aula = cur.fetchone()
-    conn.close()
+    ahora = time.time()
+    if _CACHE_ESTADO["data"] is None or (ahora - _CACHE_ESTADO["ts"]) >= 2.0:
+        conn = _conectar()
+        cur = conn.cursor()
+        cur.execute("SELECT activo, fin_timestamp, pin_aula FROM control_examen WHERE id = 1")
+        fila = cur.fetchone()
+        conn.close()
+        _CACHE_ESTADO["data"] = fila if fila else (0, 0.0, "SENA")
+        _CACHE_ESTADO["ts"] = ahora
 
-    segundos_restantes = max(0, int(fin_ts - time.time())) if activo else 0
+    activo, fin_ts, pin_aula = _CACHE_ESTADO["data"]
+    segundos_restantes = max(0, int(fin_ts - ahora)) if activo else 0
     abierto = bool(activo) and segundos_restantes > 0
     return {
         "abierto": abierto,
@@ -453,7 +468,7 @@ def obtener_estado_examen() -> dict:
 # --- GESTIÓN DE ENTREGAS, BLOQUEO Y ZIP ---
 def ya_entrego(grupo: str, aprendiz: str) -> bool:
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute(
         "SELECT COUNT(*) FROM entregas WHERE grupo = ? AND (aprendiz_1 = ? OR aprendiz_2 = ?)",
@@ -466,7 +481,7 @@ def ya_entrego(grupo: str, aprendiz: str) -> bool:
 
 def obtener_entrega_aprendiz(grupo: str, aprendiz: str) -> dict | None:
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute(
         """
@@ -498,7 +513,7 @@ def obtener_entrega_aprendiz(grupo: str, aprendiz: str) -> dict | None:
 
 def guardar_entrega(registro: dict) -> list[str]:
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
 
     alertas = []
@@ -553,7 +568,7 @@ def guardar_entrega(registro: dict) -> list[str]:
 
 def obtener_todas_las_entregas() -> pd.DataFrame:
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     df = pd.read_sql_query(
         """
         SELECT id, fecha_hora, grupo, aprendiz_1, aprendiz_2, modalidad,
@@ -571,7 +586,7 @@ def obtener_todas_las_entregas() -> pd.DataFrame:
 
 def eliminar_entrega(entrega_id: int):
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
     cur.execute("DELETE FROM entregas WHERE id = ?", (entrega_id,))
     conn.commit()
@@ -580,7 +595,7 @@ def eliminar_entrega(entrega_id: int):
 
 def generar_zip_entregas(grupos_filtrados: list[str] | None = None) -> tuple[bytes, int]:
     inicializar_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = _conectar()
     cur = conn.cursor()
 
     if grupos_filtrados:
