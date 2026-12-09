@@ -452,11 +452,13 @@ with tab_docente:
         # --- SECCIÓN 2: GESTIÓN DE SORTEO Y AUSENTES ---
         st.subheader("2. Gestión de Sorteo y Ausentes por Grupo")
         g_admin = st.selectbox("Seleccione grupo a gestionar", list(GRUPOS.keys()), key="admin_g")
-        ausentes_guardados = obtener_ausentes_grupo(g_admin)
+        opciones_grupo = sorted(GRUPOS[g_admin])
+        ausentes_guardados = [a for a in obtener_ausentes_grupo(g_admin) if a in opciones_grupo]
         ausentes_sel = st.multiselect(
-            "Marque los aprendices ausentes hoy (quedará bloqueado su ingreso al examen y se rearmarán las parejas):",
-            sorted(GRUPOS[g_admin]),
+            f"Marque los aprendices ausentes hoy en {g_admin} ({len(opciones_grupo)} aprendices). Quedará bloqueado su ingreso al examen y se rearmarán las parejas:",
+            options=opciones_grupo,
             default=ausentes_guardados,
+            key=f"ausentes_{g_admin}",
         )
         if ausentes_guardados:
             st.warning(f"🔒 Aprendices bloqueados por inasistencia en {g_admin}: **{', '.join(ausentes_guardados)}**")
