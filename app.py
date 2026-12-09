@@ -212,7 +212,7 @@ st.markdown(
 )
 
 
-@st.fragment(run_every="1s")
+@st.fragment(run_every="10s")
 def mostrar_reloj_examen():
     estado = obtener_estado_examen()
     if estado["abierto"]:
@@ -340,7 +340,7 @@ with tab_examen:
 
                 if not excusa_aprobada:
                     with st.expander("📋 Ver lista completa de parejas sorteadas en este grupo"):
-                        st.dataframe(obtener_tabla_parejas(grupo_sel), use_container_width=True, hide_index=True)
+                        st.dataframe(obtener_tabla_parejas(grupo_sel), width="stretch", hide_index=True)
 
                 st.divider()
 
@@ -355,7 +355,7 @@ with tab_examen:
 
                 archivo_excel = st.file_uploader("6. Adjunte su archivo de Excel finalizado (.xlsx) *", type=["xlsx"])
 
-                if st.button("🚀 Entregar y Calificar Examen", type="primary", use_container_width=True):
+                if st.button("🚀 Entregar y Calificar Examen", type="primary", width="stretch"):
                     if not obtener_estado_examen()["abierto"] and not tiene_excusa_autorizada(grupo_sel, aprendiz_sel):
                         st.error("⏰ El tiempo del examen acaba de finalizar. No se recibió la entrega.")
                     elif esta_ausente(grupo_sel, aprendiz_sel) and not tiene_excusa_autorizada(grupo_sel, aprendiz_sel):
@@ -437,7 +437,7 @@ with tab_docente:
         minutos_examen = col_t1.number_input("Duración (minutos)", min_value=5, max_value=240, value=60, step=5)
         pin_sala = col_t2.text_input("PIN de Aula (para proyectar)", value=estado_admin["pin_aula"])
 
-        if col_t3.button("▶️ Iniciar / Reiniciar Tiempo", type="primary", use_container_width=True):
+        if col_t3.button("▶️ Iniciar / Reiniciar Tiempo", type="primary", width="stretch"):
             configurar_temporizador(int(minutos_examen), pin_sala)
             st.success(f"Temporizador iniciado por {minutos_examen} minutos con PIN '{pin_sala.upper()}'.")
             st.rerun()
@@ -474,7 +474,7 @@ with tab_docente:
             st.success(f"Ausentes bloqueados y parejas de {g_admin} actualizadas automáticamente.")
             st.rerun()
 
-        st.dataframe(obtener_tabla_parejas(g_admin), use_container_width=True, hide_index=True)
+        st.dataframe(obtener_tabla_parejas(g_admin), width="stretch", hide_index=True)
 
         st.divider()
 
@@ -533,7 +533,7 @@ with tab_docente:
 
         df_excusas = obtener_excusas_autorizadas()
         if not df_excusas.empty:
-            st.dataframe(df_excusas, use_container_width=True, hide_index=True)
+            st.dataframe(df_excusas, width="stretch", hide_index=True)
 
         st.divider()
 
@@ -546,7 +546,7 @@ with tab_docente:
         else:
             filtro_g = st.multiselect("Filtrar por grupo", list(GRUPOS.keys()), default=list(GRUPOS.keys()))
             df_filtrado = df_notas[df_notas["grupo"].isin(filtro_g)]
-            st.dataframe(df_filtrado, use_container_width=True, hide_index=True)
+            st.dataframe(df_filtrado, width="stretch", hide_index=True)
 
             buffer = io.BytesIO()
             with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
@@ -560,7 +560,7 @@ with tab_docente:
                 data=buffer.getvalue(),
                 file_name="Consolidado_Notas_Estadistica.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True,
+                width="stretch",
             )
             col_dl2.download_button(
                 label=f"📦 Descargar Evidencias Excel en ZIP ({total_archivos} archivos)",
@@ -568,7 +568,7 @@ with tab_docente:
                 file_name="Evidencias_Excel_SENA.zip",
                 mime="application/zip",
                 disabled=(total_archivos == 0),
-                use_container_width=True,
+                width="stretch",
             )
 
             st.divider()
