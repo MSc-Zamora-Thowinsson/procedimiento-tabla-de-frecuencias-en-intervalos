@@ -29,6 +29,8 @@ from grupos import (
     obtener_ausentes_grupo,
     asignar_pareja_manual,
     guardar_ausentes_sin_resorteo,
+    ajustar_tiempo_examen,
+    obtener_consolidado_por_aprendiz,
 )
 from evaluador import evaluar_examen_estadistica
 
@@ -50,7 +52,7 @@ def obtener_logo_sena():
 logo_bytes = obtener_logo_sena()
 
 st.set_page_config(
-    page_title="SENA | Evaluación Estadística - Tablas de Frecuencia",
+    page_title="SENA | Tablas de Distribución de Frecuencias para Datos Agrupados en Intervalos",
     page_icon=io.BytesIO(logo_bytes),
     layout="wide",
 )
@@ -204,7 +206,7 @@ st.markdown(
         </div>
         <div class="sena-divider"></div>
         <div class="sena-title-block">
-            <h1>Evaluación Práctica: Tablas de Distribución de Frecuencias</h1>
+            <h1>Evaluación Práctica: Tablas de Distribución de Frecuencias para Datos Agrupados en Intervalos</h1>
             <p>Tecnólogo en Desarrollo de Procesos de Mercadeo (DPM 8 • DPM 9 • DPM 10)</p>
             <span class="sena-badge">Calificación Automatizada en Excel (.xlsx)</span>
         </div>
@@ -311,6 +313,7 @@ with tab_examen:
                 st.success(f"✅ Identidad verificada ({tipo_doc_sel}): **{aprendiz_sel}**")
 
                 st.subheader("👥 Modalidad de Presentación")
+                puede_presentar = True
                 if excusa_aprobada:
                     modalidad_final = "INDIVIDUAL"
                     companero_final = None
@@ -319,20 +322,34 @@ with tab_examen:
                         f"Habilitado exclusivamente para **{aprendiz_sel}** sin modificar las parejas del grupo."
                     )
                 elif asignacion["modalidad"] == "PAREJA":
+                    modalidad_final = "PAREJA"
+                    companero_final = asignacion["aprendiz_2"]
                     st.info(
                         f"**Integrante 1:** {asignacion['aprendiz_1']}  \n"
-                        f"**Integrante 2 (Pareja asignada):** {asignacion['aprendiz_2']}"
+                        f"**Integrante 2 (Pareja asignada):** {companero_final}"
                     )
-                    pareja_ausente = st.checkbox(
-                        "Mi pareja asignada no asistió hoy (habilitar entrega individual)"
+                    st.markdown(f"**🔐 Validación del compañero:** {companero_final} debe digitar su propio documento.")
+                    col_pt, col_pd = st.columns([1, 2])
+                    tipo_doc_comp = col_pt.selectbox(
+                        "Tipo de documento del compañero *", ["TI", "CC", "PPT"], key="tipo_doc_companero"
                     )
-                    if pareja_ausente:
-                        modalidad_final = "INDIVIDUAL"
-                        companero_final = None
-                        st.warning("⚠️ Modalidad cambiada a **Trabajo Individual** por inasistencia del compañero.")
+                    doc_comp = col_pd.text_input(
+                        f"Número de documento de {companero_final} *",
+                        type="password",
+                        key="doc_companero",
+                        placeholder="Lo digita el compañero",
+                    )
+                    if not doc_comp:
+                        puede_presentar = False
+                        st.info(
+                            "El examen se habilita cuando su compañero valide su documento. "
+                            "Si su compañero no asistió, avise al instructor para que lo registre como ausente."
+                        )
+                    elif not validar_credenciales_aprendiz(grupo_sel, companero_final, tipo_doc_comp, doc_comp):
+                        puede_presentar = False
+                        st.error(f"❌ El documento no corresponde a **{companero_final}**. El examen no se habilita.")
                     else:
-                        modalidad_final = "PAREJA"
-                        companero_final = asignacion["aprendiz_2"]
+                        st.success(f"✅ Compañero verificado: **{companero_final}**")
                 else:
                     modalidad_final = "INDIVIDUAL"
                     companero_final = None
@@ -340,78 +357,85 @@ with tab_examen:
                         f"**Modalidad: Trabajo Individual** — {asignacion['aprendiz_1']} quedó sin pareja asignada en {grupo_sel}."
                     )
 
-                if not excusa_aprobada:
-                    with st.expander("📋 Ver lista completa de parejas sorteadas en este grupo"):
-                        st.dataframe(obtener_tabla_parejas(grupo_sel), width="stretch", hide_index=True)
+                if puede_presentar:
+                    if not excusa_aprobada:
+                        with st.expander("📋 Ver lista completa de parejas sorteadas en este grupo"):
+                            st.dataframe(obtener_tabla_parejas(grupo_sel), width="stretch", hide_index=True)
 
-                st.divider()
+                    st.divider()
 
-                st.subheader("📌 Instrucciones del Archivo Excel (.xlsx)")
-                st.markdown("""
-                Suba un único libro de Excel (`.xlsx`) con **dos hojas** nombradas exactamente **`Continua`** y **`Discreta`**, cumpliendo:
-                1. **Bases de datos:** Creadas con `=ALEATORIO()` en la hoja `Continua` y `=ALEATORIO.ENTRE(# menor, # mayor)` en la hoja `Discreta`.
-                2. **Parámetros:** Total de datos, Máximo, Mínimo, Rango, Intervalos (Regla de Sturges) y Amplitud (**continua** en `Continua` y **discreta/entera** en `Discreta`).
-                3. **Tabla de frecuencias completa:** Límites (`Lim inf`, `Lim sup`), Marca de clase (`Xi`), `fi` (`=FRECUENCIA`), `ni`, `ni%` y acumuladas (`Fi Baja`, `Fi Alta`, `Ni Baja`, `Ni Alta`, `Ni% Baja`, `Ni% Alta`) usando fórmulas dinámicas.
-                4. **Gráfica obligatoria:** Histograma o Polígono de frecuencias en **ambas hojas**.
-                """)
+                    st.subheader("📌 Instrucciones del Archivo Excel (.xlsx)")
+                    st.markdown("""
+                    Suba un único libro de Excel (`.xlsx`) con **dos hojas** nombradas exactamente **`Continua`** y **`Discreta`**, cumpliendo:
+                    1. **Bases de datos:** Creadas con `=ALEATORIO()` en la hoja `Continua` y `=ALEATORIO.ENTRE(# menor, # mayor)` en la hoja `Discreta`.
+                    2. **Parámetros:** Total de datos, Máximo, Mínimo, Rango, Intervalos (Regla de Sturges) y Amplitud (**continua** en `Continua` y **discreta/entera** en `Discreta`).
+                    3. **Tabla de frecuencias completa:** Límites (`Lim inf`, `Lim sup`), Marca de clase (`Xi`), `fi` (`=FRECUENCIA`), `ni`, `ni%` y acumuladas (`Fi Baja`, `Fi Alta`, `Ni Baja`, `Ni Alta`, `Ni% Baja`, `Ni% Alta`) usando fórmulas dinámicas.
+                    4. **Gráfica obligatoria:** **Polígono de frecuencias para datos agrupados** (gráfico de líneas con `Xi` en el eje horizontal y `fi` en el vertical) en **ambas hojas**.
 
-                archivo_excel = st.file_uploader("6. Adjunte su archivo de Excel finalizado (.xlsx) *", type=["xlsx"])
+                    **Calificación:** si la hoja no tiene la estructura de una tabla de frecuencias en intervalos, **no se califica**. La tabla completa con todos sus procedimientos vale hasta **3.0**; con el polígono bien elaborado, hasta **5.0**. Un histograma no reemplaza el polígono.
+                    """)
 
-                if st.button("🚀 Entregar y Calificar Examen", type="primary", width="stretch"):
-                    if not obtener_estado_examen()["abierto"] and not tiene_excusa_autorizada(grupo_sel, aprendiz_sel):
-                        st.error("⏰ El tiempo del examen acaba de finalizar. No se recibió la entrega.")
-                    elif esta_ausente(grupo_sel, aprendiz_sel) and not tiene_excusa_autorizada(grupo_sel, aprendiz_sel):
-                        st.error("🚫 Acceso bloqueado: usted figura como ausente en la sesión de hoy.")
-                    elif ya_entrego(grupo_sel, aprendiz_sel) or (companero_final and ya_entrego(grupo_sel, companero_final)):
-                        st.error("🚫 Ya existe una entrega registrada para usted o su pareja en este examen.")
-                    elif not archivo_excel:
-                        st.error("⚠️ Debe adjuntar el archivo de Excel (.xlsx) antes de enviar.")
-                    else:
-                        with st.spinner("Auditando fórmulas, bases aleatorias, tablas de frecuencia y gráficos en ambas hojas..."):
-                            archivo_bytes = archivo_excel.getvalue()
-                            archivo_excel.seek(0)
-                            resultado, auditoria = evaluar_examen_estadistica(archivo_excel)
+                    archivo_excel = st.file_uploader("6. Adjunte su archivo de Excel finalizado (.xlsx) *", type=["xlsx"])
 
-                            registro = {
-                                "grupo": grupo_sel,
-                                "aprendiz_1": aprendiz_sel,
-                                "aprendiz_2": companero_final,
-                                "modalidad": modalidad_final,
-                                "nota_final": resultado.nota_total,
-                                "nota_maxima": resultado.nota_maxima,
-                                "nota_continua": resultado.nota_hoja_continua,
-                                "nota_discreta": resultado.nota_hoja_discreta,
-                                "retroalimentacion": resultado.retroalimentacion_general,
-                                "autor_excel": auditoria["metadatos"]["creador"],
-                                "editor_excel": auditoria["metadatos"]["ultimo_editor"],
-                                "fecha_creacion_excel": auditoria["metadatos"]["fecha_creacion"],
-                                "huella_datos": auditoria["huella_datos"],
-                                "nombre_archivo": archivo_excel.name,
-                                "archivo_blob": archivo_bytes,
-                            }
-                            alertas = guardar_entrega(registro)
+                    if st.button("🚀 Entregar y Calificar Examen", type="primary", width="stretch"):
+                        if not obtener_estado_examen()["abierto"] and not tiene_excusa_autorizada(grupo_sel, aprendiz_sel):
+                            st.error("⏰ El tiempo del examen acaba de finalizar. No se recibió la entrega.")
+                        elif esta_ausente(grupo_sel, aprendiz_sel) and not tiene_excusa_autorizada(grupo_sel, aprendiz_sel):
+                            st.error("🚫 Acceso bloqueado: usted figura como ausente en la sesión de hoy.")
+                        elif ya_entrego(grupo_sel, aprendiz_sel) or (companero_final and ya_entrego(grupo_sel, companero_final)):
+                            st.error("🚫 Ya existe una entrega registrada para usted o su pareja en este examen.")
+                        elif companero_final and not validar_credenciales_aprendiz(
+                            grupo_sel, companero_final, st.session_state.get("tipo_doc_companero", ""), st.session_state.get("doc_companero", "")
+                        ):
+                            st.error("🚫 Su compañero debe validar su documento antes de enviar.")
+                        elif not archivo_excel:
+                            st.error("⚠️ Debe adjuntar el archivo de Excel (.xlsx) antes de enviar.")
+                        else:
+                            with st.spinner("Auditando fórmulas, bases aleatorias, tablas de frecuencia y gráficos en ambas hojas..."):
+                                archivo_bytes = archivo_excel.getvalue()
+                                archivo_excel.seek(0)
+                                resultado, auditoria = evaluar_examen_estadistica(archivo_excel)
 
-                        st.success(
-                            f"✅ Examen calificado y registrado para **{aprendiz_sel}**"
-                            + (f" y **{companero_final}**" if companero_final else "")
-                        )
+                                registro = {
+                                    "grupo": grupo_sel,
+                                    "aprendiz_1": aprendiz_sel,
+                                    "aprendiz_2": companero_final,
+                                    "modalidad": modalidad_final,
+                                    "nota_final": resultado.nota_total,
+                                    "nota_maxima": resultado.nota_maxima,
+                                    "nota_continua": resultado.nota_hoja_continua,
+                                    "nota_discreta": resultado.nota_hoja_discreta,
+                                    "retroalimentacion": resultado.retroalimentacion_general,
+                                    "autor_excel": auditoria["metadatos"]["creador"],
+                                    "editor_excel": auditoria["metadatos"]["ultimo_editor"],
+                                    "fecha_creacion_excel": auditoria["metadatos"]["fecha_creacion"],
+                                    "huella_datos": auditoria["huella_datos"],
+                                    "nombre_archivo": archivo_excel.name,
+                                    "archivo_blob": archivo_bytes,
+                                }
+                                alertas = guardar_entrega(registro)
 
-                        for alerta in alertas:
-                            st.warning(alerta)
-
-                        c1, c2, c3 = st.columns(3)
-                        c1.metric("Nota Final", f"{resultado.nota_total:.2f} / {resultado.nota_maxima:.1f}")
-                        c2.metric("Hoja Continua", f"{resultado.nota_hoja_continua:.2f} / 2.5")
-                        c3.metric("Hoja Discreta", f"{resultado.nota_hoja_discreta:.2f} / 2.5")
-
-                        st.write("### Retroalimentación General")
-                        st.write(resultado.retroalimentacion_general)
-
-                        st.write("### Desglose por Criterios")
-                        for item in resultado.desglose_rubrica:
-                            st.markdown(
-                                f"- **[{item.hoja}] {item.criterio}** (`{item.puntaje_obtenido}/{item.puntaje_maximo} pts`): {item.observacion}"
+                            st.success(
+                                f"✅ Examen calificado y registrado para **{aprendiz_sel}**"
+                                + (f" y **{companero_final}**" if companero_final else "")
                             )
+
+                            for alerta in alertas:
+                                st.warning(alerta)
+
+                            c1, c2, c3 = st.columns(3)
+                            c1.metric("Nota Final", f"{resultado.nota_total:.2f} / {resultado.nota_maxima:.1f}")
+                            c2.metric("Hoja Continua", f"{resultado.nota_hoja_continua:.2f} / 2.5")
+                            c3.metric("Hoja Discreta", f"{resultado.nota_hoja_discreta:.2f} / 2.5")
+
+                            st.write("### Retroalimentación General")
+                            st.write(resultado.retroalimentacion_general)
+
+                            st.write("### Desglose por Criterios")
+                            for item in resultado.desglose_rubrica:
+                                st.markdown(
+                                    f"- **[{item.hoja}] {item.criterio}** (`{item.puntaje_obtenido}/{item.puntaje_maximo} pts`): {item.observacion}"
+                                )
 
 # ==============================================================================
 # PESTAÑA 2: PANEL DEL INSTRUCTOR
@@ -448,6 +472,20 @@ with tab_docente:
             detener_temporizador()
             st.warning("Recepción de exámenes cerrada.")
             st.rerun()
+
+        st.markdown("**⏱️ Ajustar tiempo sin reiniciar el examen** (por ejemplo, si se cae el internet)")
+        col_aj1, col_aj2, col_aj3 = st.columns([1, 1, 1])
+        minutos_ajuste = col_aj1.number_input("Minutos a ajustar", min_value=1, max_value=120, value=5, step=1)
+        if col_aj2.button("➕ Añadir tiempo", width="stretch"):
+            ajustar_tiempo_examen(int(minutos_ajuste))
+            st.session_state["msg_tiempo"] = f"Se añadieron {int(minutos_ajuste)} minutos al examen."
+            st.rerun()
+        if col_aj3.button("➖ Restar tiempo", width="stretch"):
+            ajustar_tiempo_examen(-int(minutos_ajuste))
+            st.session_state["msg_tiempo"] = f"Se restaron {int(minutos_ajuste)} minutos al examen."
+            st.rerun()
+        if st.session_state.get("msg_tiempo"):
+            st.success(st.session_state.pop("msg_tiempo"))
 
         st.divider()
 
@@ -593,6 +631,29 @@ with tab_docente:
 
         # --- SECCIÓN 5: CONSOLIDADO Y DESCARGAS ---
         st.subheader("5. Consolidado de Calificaciones y Auditoría Anti-Plagio")
+
+        st.markdown("**Notas definitivas por aprendiz**")
+        st.caption(
+            "Quien asistió y no entregó queda con 0.0 al cerrar el examen. Para presentarlo en otra fecha, "
+            "habilítelo en la sección 4; mientras esté habilitado aparece como pendiente y no como cero."
+        )
+        g_cons = st.multiselect("Grupos", list(GRUPOS.keys()), default=list(GRUPOS.keys()), key="g_cons")
+        df_cons = obtener_consolidado_por_aprendiz(g_cons, examen_abierto=obtener_estado_examen()["abierto"])
+        if not df_cons.empty:
+            resumen = df_cons["Estado"].value_counts()
+            st.caption(" • ".join(f"{k}: {v}" for k, v in resumen.items()))
+        st.dataframe(df_cons, width="stretch", hide_index=True)
+        buffer_cons = io.BytesIO()
+        with pd.ExcelWriter(buffer_cons, engine="openpyxl") as writer:
+            df_cons.to_excel(writer, index=False, sheet_name="Notas_Definitivas")
+        st.download_button(
+            label="📥 Descargar Notas Definitivas por Aprendiz (.xlsx)",
+            data=buffer_cons.getvalue(),
+            file_name="Notas_Definitivas_por_Aprendiz.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+
+        st.markdown("**Detalle de entregas**")
         df_notas = obtener_todas_las_entregas()
 
         if df_notas.empty:
