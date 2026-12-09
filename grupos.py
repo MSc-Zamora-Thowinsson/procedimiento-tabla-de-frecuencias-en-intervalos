@@ -1,5 +1,7 @@
+import io
 import random
 import sqlite3
+import zipfile
 from datetime import datetime
 import pandas as pd
 
@@ -121,12 +123,21 @@ def inicializar_db():
             autor_excel TEXT,
             editor_excel TEXT,
             fecha_creacion_excel TEXT,
-            huella_datos TEXT
+            huella_datos TEXT,
+            nombre_archivo TEXT,
+            archivo_blob BLOB
         )
     """)
+    # Migración segura si la tabla entregas ya existía sin las columnas de archivo
+    cur.execute("PRAGMA table_info(entregas)")
+    columnas = {fila[1] for fila in cur.fetchall()}
+    if "nombre_archivo" not in columnas:
+        cur.execute("ALTER TABLE entregas ADD COLUMN nombre_archivo TEXT")
+    if "archivo_blob" not in columnas:
+        cur.execute("ALTER TABLE entregas ADD COLUMN archivo_blob BLOB")
+
     conn.commit()
     conn.close()
-
 
 def generar_parejas_grupo(
     grupo: str,
@@ -239,49 +250,54 @@ def ya_entrego(grupo: str, aprendiz: str) -> bool:
 
 
 def guardar_entrega(registro: dict) -> list[str]:
-    """Guarda la calificación en SQLite y devuelve alertas de posible plagio si detecta coincidencia."""
+    """Guarda la entrega junto con el archivo .xlsx y devuelve alertas anti-plagio."""
     inicializar_db()
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
 
     alertas = []
-    # Verificar si otro equipo subió un archivo con exactamente la misma huella de datos o misma fecha de creación
-    cur.execute(
-        """
-        SELECT aprendiz_1, aprendiz_2, grupo FROM entregas
-        WHERE (huella_datos = ? AND huella_datos != '')
-           OR (fecha_creacion_excel = ? AND fecha_creacion_excel != 'None')
-        """,
-        (registro["huella_datos"], registro["fecha_creacion_excel"]),
-    )
-    coincidencias = cur.fetchall()
-    for c_a1, c_a2, c_grp in coincidencias:
-        equipo_prev = f"{c_a1}" + (f" y {c_a2}" if c_a2 else "")
-        alertas.append(f"⚠️ Alerta de similitud: base de datos o metadatos idénticos a la entrega de {equipo_prev} ({c_grp}).")
+    huella = registro.get("huella_datos", "")
+    if huella:
+        cur.execute(
+            "SELECT grupo, aprendiz_1, aprendiz_2 FROM entregas WHERE huella_datos = ?",
+            (huella,),
+        )
+        duplicados = cur.fetchall()
+        if duplicados:
+            nombres = ", ".join(
+                f"{d[1]}" + (f" y {d[2]}" if d[2] else "") + f" ({d[0]})"
+                for d in duplicados
+            )
+            alertas.append(
+                f"⚠️ Alerta de similitud: los datos aleatorios coinciden exactamente con la entrega previa de: {nombres}."
+            )
 
     cur.execute(
         """
         INSERT INTO entregas (
             fecha_hora, grupo, aprendiz_1, aprendiz_2, modalidad,
             nota_final, nota_maxima, nota_continua, nota_discreta,
-            retroalimentacion, autor_excel, editor_excel, fecha_creacion_excel, huella_datos
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            retroalimentacion, autor_excel, editor_excel,
+            fecha_creacion_excel, huella_datos, nombre_archivo, archivo_blob
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             registro["grupo"],
             registro["aprendiz_1"],
-            registro["aprendiz_2"],
+            registro.get("aprendiz_2"),
             registro["modalidad"],
             registro["nota_final"],
             registro["nota_maxima"],
             registro["nota_continua"],
             registro["nota_discreta"],
-            registro["retroalimentacion"],
-            registro["autor_excel"],
-            registro["editor_excel"],
-            registro["fecha_creacion_excel"],
-            registro["huella_datos"],
+            registro.get("retroalimentacion", ""),
+            registro.get("autor_excel", ""),
+            registro.get("editor_excel", ""),
+            registro.get("fecha_creacion_excel", ""),
+            huella,
+            registro.get("nombre_archivo", "entrega.xlsx"),
+            registro.get("archivo_blob"),
         ),
     )
     conn.commit()
@@ -290,11 +306,65 @@ def guardar_entrega(registro: dict) -> list[str]:
 
 
 def obtener_todas_las_entregas() -> pd.DataFrame:
+    """Devuelve el consolidado de notas sin incluir los bytes binarios del Excel."""
     inicializar_db()
     conn = sqlite3.connect(DB_PATH)
-    df = pd.read_sql_query("SELECT * FROM entregas ORDER BY fecha_hora DESC", conn)
+    df = pd.read_sql_query(
+        """
+        SELECT id, fecha_hora, grupo, aprendiz_1, aprendiz_2, modalidad,
+               nota_final, nota_maxima, nota_continua, nota_discreta,
+               retroalimentacion, autor_excel, editor_excel,
+               fecha_creacion_excel, huella_datos, nombre_archivo
+        FROM entregas
+        ORDER BY id DESC
+        """,
+        conn,
+    )
     conn.close()
     return df
+
+
+def generar_zip_entregas(grupos_filtrados: list[str] | None = None) -> tuple[bytes, int]:
+    """Empaqueta en un .zip todos los archivos .xlsx entregados, organizados por carpeta de grupo."""
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+
+    if grupos_filtrados:
+        marcadores = ",".join("?" for _ in grupos_filtrados)
+        cur.execute(
+            f"""
+            SELECT id, grupo, aprendiz_1, aprendiz_2, nota_final, archivo_blob
+            FROM entregas
+            WHERE archivo_blob IS NOT NULL AND grupo IN ({marcadores})
+            ORDER BY grupo, aprendiz_1
+            """,
+            grupos_filtrados,
+        )
+    else:
+        cur.execute(
+            """
+            SELECT id, grupo, aprendiz_1, aprendiz_2, nota_final, archivo_blob
+            FROM entregas
+            WHERE archivo_blob IS NOT NULL
+            ORDER BY grupo, aprendiz_1
+            """
+        )
+
+    filas = cur.fetchall()
+    conn.close()
+
+    buffer_zip = io.BytesIO()
+    with zipfile.ZipFile(buffer_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        for entrega_id, grupo, a1, a2, nota, blob in filas:
+            if not blob:
+                continue
+            equipo = f"{a1}_y_{a2}" if a2 else f"{a1}_INDIVIDUAL"
+            equipo_limpio = "".join(c if c.isalnum() or c in (" ", "_", "-") else "_" for c in equipo).strip()
+            nombre_en_zip = f"{grupo}/{entrega_id:02d}_{equipo_limpio}_Nota_{nota:.2f}.xlsx"
+            zf.writestr(nombre_en_zip, blob)
+
+    return buffer_zip.getvalue(), len(filas)
 
 def eliminar_entrega(entrega_id: int):
     """Elimina una entrega específica por su ID para permitir que el aprendiz vuelva a subir el archivo."""
