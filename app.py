@@ -369,19 +369,3 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-
-st.divider()
-            st.subheader("3. Habilitar Reenvío (Eliminar Entrega por Error)")
-            opciones_borrar = {
-                f"ID {row['id']} | {row['grupo']} — {row['aprendiz_1']}"
-                + (f" y {row['aprendiz_2']}" if row["aprendiz_2"] else " (Individual)"): int(row["id"])
-                for _, row in df_filtrado.iterrows()
-            }
-            entrega_a_borrar = st.selectbox(
-                "Seleccione la entrega que desea anular para que el aprendiz vuelva a subir su archivo:",
-                list(opciones_borrar.keys()),
-            )
-            if st.button("🗑️ Eliminar Entrega y Habilitar Nuevo Envío"):
-                eliminar_entrega(opciones_borrar[entrega_a_borrar])
-                st.success("✅ Entrega eliminada. El aprendiz o pareja ya puede volver a subir su archivo.")
-                st.rerun()
