@@ -509,6 +509,74 @@ def detener_temporizador():
     _CACHE_ESTADO["data"] = (0, 0.0, "SENA")
 
 
+def ajustar_tiempo_examen(minutos: int) -> float:
+    """Suma (o resta, si es negativo) minutos al examen en curso sin reiniciarlo.
+    Si el tiempo ya se había agotado, el ajuste se cuenta desde este momento. Devuelve el nuevo fin."""
+    inicializar_db()
+    conn = _conectar()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT activo, fin_timestamp, pin_aula FROM control_examen WHERE id = 1")
+        activo, fin_ts, pin = cur.fetchone()
+        ahora = time.time()
+        base = max(fin_ts, ahora) if minutos > 0 else fin_ts
+        nuevo_fin = max(ahora, base + minutos * 60)
+        cur.execute(
+            "UPDATE control_examen SET activo = 1, fin_timestamp = ? WHERE id = 1",
+            (nuevo_fin,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    _CACHE_ESTADO["ts"] = time.time()
+    _CACHE_ESTADO["data"] = (1, nuevo_fin, pin)
+    return nuevo_fin
+
+
+def obtener_consolidado_por_aprendiz(grupos_filtrados: list[str] | None = None, examen_abierto: bool = False) -> pd.DataFrame:
+    """Una fila por aprendiz con su nota definitiva:
+    - Entregó (solo o en pareja): nota de la entrega.
+    - Estuvo presente y no entregó: 0.0 (o 'En curso' mientras el examen siga abierto).
+    - Habilitado por el instructor para otra fecha: pendiente, sin cero.
+    - Ausente sin habilitación: se reporta como ausente."""
+    inicializar_db()
+    conn = _conectar()
+    try:
+        entregas = pd.read_sql_query(
+            "SELECT id, fecha_hora, grupo, aprendiz_1, aprendiz_2, nota_final FROM entregas", conn
+        )
+        aus = pd.read_sql_query("SELECT grupo, aprendiz FROM ausentes_examen", conn)
+        exc = pd.read_sql_query("SELECT grupo, aprendiz FROM excusas_medicas WHERE autorizado = 1", conn)
+    finally:
+        conn.close()
+
+    nota_de = {}
+    for _, e in entregas.iterrows():
+        for a in (e["aprendiz_1"], e["aprendiz_2"]):
+            if a:
+                nota_de[(e["grupo"], a)] = (e["nota_final"], int(e["id"]), e["fecha_hora"])
+    ausentes = set(zip(aus["grupo"], aus["aprendiz"]))
+    habilitados = set(zip(exc["grupo"], exc["aprendiz"]))
+
+    filas = []
+    for grupo in (grupos_filtrados or list(GRUPOS.keys())):
+        for aprendiz in sorted(GRUPOS[grupo]):
+            clave = (grupo, aprendiz)
+            if clave in nota_de:
+                nota, eid, fecha = nota_de[clave]
+                estado, detalle = "Entregó", f"Entrega #{eid} ({fecha})"
+            elif clave in habilitados:
+                nota, estado, detalle = None, "Habilitado otra fecha", "Pendiente de presentar"
+            elif clave in ausentes:
+                nota, estado, detalle = None, "Ausente", "No presentó (inasistencia)"
+            elif examen_abierto:
+                nota, estado, detalle = None, "En curso", "Aún no entrega"
+            else:
+                nota, estado, detalle = 0.0, "Presente sin entrega", "Asistió y no entregó: nota 0.0"
+            filas.append({"Grupo": grupo, "Aprendiz": aprendiz, "Estado": estado, "Nota": nota, "Detalle": detalle})
+    return pd.DataFrame(filas)
+
+
 def obtener_estado_examen() -> dict:
     inicializar_db()
     ahora = time.time()
