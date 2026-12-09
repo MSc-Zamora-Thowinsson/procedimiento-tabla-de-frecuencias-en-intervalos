@@ -27,6 +27,8 @@ from grupos import (
     obtener_excusas_autorizadas,
     esta_ausente,
     obtener_ausentes_grupo,
+    asignar_pareja_manual,
+    guardar_ausentes_sin_resorteo,
 )
 from evaluador import evaluar_examen_estadistica
 
@@ -463,16 +465,68 @@ with tab_docente:
         if ausentes_guardados:
             st.warning(f"🔒 Aprendices bloqueados por inasistencia en {g_admin}: **{', '.join(ausentes_guardados)}**")
 
-        if st.button("🔄 Guardar Ausentes y Re-sortear Parejas", type="primary"):
-            nueva_semilla = random.randint(10000, 99999)
-            generar_parejas_grupo(
-                g_admin,
-                ausentes=ausentes_sel,
-                forzar_nuevo=True,
-                semilla=nueva_semilla,
+        modo_parejas = st.radio(
+            "Modo de conformación de parejas",
+            ["✋ Manual (ajustar sin desarmar las parejas actuales)", "🎲 Aleatorio (re-sortear todo el grupo)"],
+            key=f"modo_parejas_{g_admin}",
+            horizontal=True,
+        )
+
+        if st.session_state.get("msg_parejas"):
+            st.success(st.session_state.pop("msg_parejas"))
+
+        if modo_parejas.startswith("✋"):
+            if st.button("💾 Guardar Ausentes sin Re-sortear", type="primary", key=f"aus_manual_{g_admin}"):
+                guardar_ausentes_sin_resorteo(g_admin, ausentes_sel)
+                st.session_state["msg_parejas"] = (
+                    f"Ausentes de {g_admin} guardados. Solo se retiraron de sus equipos; "
+                    "si su compañero quedó solo, pasó a trabajo individual. Las demás parejas no cambiaron."
+                )
+                st.rerun()
+
+            st.markdown("**Formar pareja manualmente**")
+            disponibles_manual = [a for a in opciones_grupo if a not in ausentes_guardados]
+            SOLO = "— Trabajo individual —"
+            col_m1, col_m2 = st.columns(2)
+            m_a1 = col_m1.selectbox("Integrante 1", disponibles_manual, key=f"man_a1_{g_admin}")
+            m_a2 = col_m2.selectbox(
+                "Integrante 2",
+                [SOLO] + [a for a in disponibles_manual if a != m_a1],
+                key=f"man_a2_{g_admin}",
             )
-            st.success(f"Ausentes bloqueados y parejas de {g_admin} actualizadas automáticamente.")
-            st.rerun()
+            companero_manual = None if m_a2 == SOLO else m_a2
+
+            for persona in [m_a1] + ([companero_manual] if companero_manual else []):
+                actual = obtener_asignacion_aprendiz(g_admin, persona)
+                texto_actual = f"con {actual['aprendiz_2']}" if actual["aprendiz_2"] else "individual"
+                aviso = " ⚠️ ya tiene entrega registrada" if ya_entrego(g_admin, persona) else ""
+                st.caption(f"Hoy: **{persona}** está {texto_actual}.{aviso}")
+
+            if st.button("🤝 Asignar Pareja", key=f"btn_manual_{g_admin}"):
+                asignar_pareja_manual(g_admin, m_a1, companero_manual)
+                st.session_state["msg_parejas"] = (
+                    f"Listo: {m_a1}" + (f" y {companero_manual} quedaron en pareja." if companero_manual else " quedó en trabajo individual.")
+                    + " Si alguno tenía otro compañero, ese compañero pasó a individual."
+                )
+                st.rerun()
+        else:
+            st.warning(
+                "⚠️ El re-sorteo desarma **todas** las parejas de este grupo. "
+                "No lo use si el examen ya comenzó."
+            )
+            confirmar_sorteo = st.checkbox(
+                f"Entiendo que se re-sortearán todas las parejas de {g_admin}", key=f"conf_sorteo_{g_admin}"
+            )
+            if st.button("🔄 Guardar Ausentes y Re-sortear Parejas", type="primary", disabled=not confirmar_sorteo):
+                nueva_semilla = random.randint(10000, 99999)
+                generar_parejas_grupo(
+                    g_admin,
+                    ausentes=ausentes_sel,
+                    forzar_nuevo=True,
+                    semilla=nueva_semilla,
+                )
+                st.success(f"Ausentes bloqueados y parejas de {g_admin} actualizadas automáticamente.")
+                st.rerun()
 
         st.dataframe(obtener_tabla_parejas(g_admin), width="stretch", hide_index=True)
 
