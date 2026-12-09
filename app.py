@@ -12,6 +12,7 @@ from grupos import (
     ya_entrego,
     guardar_entrega,
     obtener_todas_las_entregas,
+    eliminar_entrega,
 )
 from evaluador import evaluar_examen_estadistica
 
