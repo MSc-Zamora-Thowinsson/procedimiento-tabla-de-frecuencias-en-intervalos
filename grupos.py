@@ -375,6 +375,72 @@ def generar_parejas_grupo(
     conn.close()
 
 
+def _quitar_de_parejas(cur, grupo: str, aprendices: set[str]):
+    """Saca a los aprendices indicados de sus equipos actuales.
+    Si su compañero queda solo, pasa a trabajo INDIVIDUAL. El resto de parejas no se toca."""
+    cur.execute("SELECT id, aprendiz_1, aprendiz_2 FROM parejas WHERE grupo = ?", (grupo,))
+    for pid, a1, a2 in cur.fetchall():
+        miembros = [m for m in (a1, a2) if m]
+        if not any(m in aprendices for m in miembros):
+            continue
+        restantes = [m for m in miembros if m not in aprendices]
+        if restantes:
+            cur.execute(
+                "UPDATE parejas SET aprendiz_1 = ?, aprendiz_2 = NULL, modalidad = 'INDIVIDUAL' WHERE id = ?",
+                (restantes[0], pid),
+            )
+        else:
+            cur.execute("DELETE FROM parejas WHERE id = ?", (pid,))
+
+
+def asignar_pareja_manual(grupo: str, aprendiz_1: str, aprendiz_2: str | None = None):
+    """Forma manualmente una pareja (o deja a un aprendiz individual) sin desarmar las demás."""
+    inicializar_db()
+    conn = _conectar()
+    try:
+        cur = conn.cursor()
+        afectados = {aprendiz_1} | ({aprendiz_2} if aprendiz_2 else set())
+        _quitar_de_parejas(cur, grupo, afectados)
+        cur.execute(
+            "INSERT INTO parejas (grupo, aprendiz_1, aprendiz_2, modalidad) VALUES (?, ?, ?, ?)",
+            (grupo, aprendiz_1, aprendiz_2, "PAREJA" if aprendiz_2 else "INDIVIDUAL"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def guardar_ausentes_sin_resorteo(grupo: str, ausentes: list[str]):
+    """Registra ausentes y solo los retira de sus equipos; las demás parejas se conservan.
+    Los aprendices que dejan de estar ausentes quedan como individuales (se pueden emparejar a mano)."""
+    inicializar_db()
+    conn = _conectar()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT aprendiz FROM ausentes_examen WHERE grupo = ?", (grupo,))
+        antes = {f[0] for f in cur.fetchall()}
+        ahora = set(ausentes or [])
+        cur.execute("DELETE FROM ausentes_examen WHERE grupo = ?", (grupo,))
+        for a in ahora:
+            cur.execute(
+                "INSERT INTO ausentes_examen (grupo, aprendiz, fecha_registro) VALUES (?, ?, ?)",
+                (grupo, a, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+            )
+        _quitar_de_parejas(cur, grupo, ahora)
+        # Quien ya no está ausente y no tiene equipo vuelve como individual
+        cur.execute("SELECT aprendiz_1, aprendiz_2 FROM parejas WHERE grupo = ?", (grupo,))
+        con_equipo = {m for fila in cur.fetchall() for m in fila if m}
+        for a in sorted(antes - ahora):
+            if a not in con_equipo:
+                cur.execute(
+                    "INSERT INTO parejas (grupo, aprendiz_1, aprendiz_2, modalidad) VALUES (?, ?, NULL, 'INDIVIDUAL')",
+                    (grupo, a),
+                )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def asegurar_todas_las_parejas():
     for grupo in GRUPOS:
         generar_parejas_grupo(grupo, forzar_nuevo=False)
