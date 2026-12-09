@@ -13,6 +13,7 @@ from grupos import (
     guardar_entrega,
     obtener_todas_las_entregas,
     eliminar_entrega,
+    generar_zip_entregas,
 )
 from evaluador import evaluar_examen_estadistica
 
@@ -267,24 +268,28 @@ with tab_examen:
             st.error("⚠️ Debe adjuntar el archivo de Excel (.xlsx) antes de enviar.")
         else:
             with st.spinner("Auditando fórmulas, bases aleatorias, tablas de frecuencia y gráficos en ambas hojas..."):
-                resultado, auditoria = evaluar_examen_estadistica(archivo_excel)
+             archivo_bytes = archivo_excel.getvalue()
+             archivo_excel.seek(0)
+             resultado, auditoria = evaluar_examen_estadistica(archivo_excel)
 
-                registro = {
-                    "grupo": grupo_sel,
-                    "aprendiz_1": aprendiz_sel,
-                    "aprendiz_2": companero_final,
-                    "modalidad": modalidad_final,
-                    "nota_final": resultado.nota_total,
-                    "nota_maxima": resultado.nota_maxima,
-                    "nota_continua": resultado.nota_hoja_continua,
-                    "nota_discreta": resultado.nota_hoja_discreta,
-                    "retroalimentacion": resultado.retroalimentacion_general,
-                    "autor_excel": auditoria["metadatos"]["creador"],
-                    "editor_excel": auditoria["metadatos"]["ultimo_editor"],
-                    "fecha_creacion_excel": auditoria["metadatos"]["fecha_creacion"],
-                    "huella_datos": auditoria["huella_datos"],
-                }
-                alertas = guardar_entrega(registro)
+             registro = {
+                 "grupo": grupo_sel,
+                 "aprendiz_1": aprendiz_sel,
+                 "aprendiz_2": companero_final,
+                 "modalidad": modalidad_final,
+                 "nota_final": resultado.nota_total,
+                 "nota_maxima": resultado.nota_maxima,
+                 "nota_continua": resultado.nota_hoja_continua,
+                 "nota_discreta": resultado.nota_hoja_discreta,
+                 "retroalimentacion": resultado.retroalimentacion_general,
+                 "autor_excel": auditoria["metadatos"]["creador"],
+                 "editor_excel": auditoria["metadatos"]["ultimo_editor"],
+                 "fecha_creacion_excel": auditoria["metadatos"]["fecha_creacion"],
+                 "huella_datos": auditoria["huella_datos"],
+                 "nombre_archivo": archivo_excel.name,
+                 "archivo_blob": archivo_bytes,
+             }
+             alertas = guardar_entrega(registro)
 
             st.success(
                 f"✅ Examen calificado y registrado para **{aprendiz_sel}**"
@@ -343,11 +348,24 @@ with tab_docente:
             buffer = io.BytesIO()
             with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
                 df_filtrado.to_excel(writer, index=False, sheet_name="Notas_Examen")
-            st.download_button(
+
+            zip_bytes, total_archivos = generar_zip_entregas(filtro_g)
+
+            col_dl1, col_dl2 = st.columns(2)
+            col_dl1.download_button(
                 label="📥 Descargar Consolidado de Notas en Excel (.xlsx)",
                 data=buffer.getvalue(),
                 file_name="Consolidado_Notas_Estadistica.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True,
+            )
+            col_dl2.download_button(
+                label=f"📦 Descargar Evidencias Excel en ZIP ({total_archivos} archivos)",
+                data=zip_bytes,
+                file_name="Evidencias_Excel_SENA.zip",
+                mime="application/zip",
+                disabled=(total_archivos == 0),
+                use_container_width=True,
             )
 
             st.divider()
