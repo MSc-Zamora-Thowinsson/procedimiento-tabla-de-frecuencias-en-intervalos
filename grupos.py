@@ -1,98 +1,102 @@
 import io
 import random
 import sqlite3
+import time
 import zipfile
 from datetime import datetime
 import pandas as pd
 
 DB_PATH = "examen_estadistica.db"
 
-GRUPOS = {
-    "DPM 8": [
-        "ALEX DAVID SULBARAN PARRA",
-        "ALMARI GUADALUPE CHIRINO SÁNCHEZ",
-        "DARIANA LUCÍA CONRADO GUTIÉRREZ",
-        "DEINER JOSE CABARCAS MANOTAS",
-        "DELIMAR MUÑOZ SILVA",
-        "EDUARDO CERVANTES ARRIETA",
-        "EILEEN SOFIA BUENO TOVAR",
-        "JOHAN JESUS DE LA HOZ SIERRA",
-        "JUAN CAMILO SILVA RODRIGUEZ",
-        "JUAN SEBASTIAN ESCOBAR MEDRANO",
-        "JUANA VALENTINA PRIMO SÁNCHEZ",
-        "KLEIVER MANUEL VERGARA BARRIOS",
-        "LUIS FERNANDO MONTES CONRADO",
-        "MARCELA PATRICIA PUA HERNANDEZ",
-        "MARÍA JOSÉ RODRÍGUEZ REINA",
-        "NATALIA GONZALEZ PRASCA",
-        "NERGELYS VANESSA PADILLA DICK",
-        "SAID MANUEL VIZCAINO DE LA ROSA",
-        "SAMUEL ELIAS ESCOBAR GAMARRA",
-        "SHARLOT DAYANA YEPES ARAUJO",
-        "SHELIANY SOFIA CALIZ MORELO",
-        "SOFÍA VERGARA HAMBURGER",
-        "VALENTINA ZUÑIGA MENDOZA",
-        "YANIRES DAYANA CAMPO PÉREZ",
-        "YEFERSON ENRIQUE CASTILLO GRUESO",
-        "YULITHZA PAOLA ORTIZ SANTODOMINGO",
-    ],
-    "DPM 9": [
-        "ANA GABRIELA MARRIAGA PEDROZO",
-        "ANAYELIS GARCIA MORALES",
-        "ANGELA PAOLA GALVIS BARRIOS NUEVOS",
-        "ARIADNA DEL CARMEN TERÁN VILLAREAL",
-        "BETHSI LILIANA HERNANDEZ GOMEZ",
-        "BRANNIA MICHEL FERRER MONTERO",
-        "BRIANYS ANDREA FABREGAS CASTRO",
-        "CAMILA ANDREA DE LA OSSA MARQUEZ",
-        "DANIELA ALEXANDRA HERNANDEZ AHUMADA",
-        "DANIELA CAROLINA SALAZAR GOMEZ",
-        "ESTEBAN CAMILO ACOSTA CORONELL",
-        "ISACC DAVID REYES ROMERO",
-        "JOHAN SEBASTIAN MIRANDA HERRERA",
-        "KAREN DAYANA GIRALDO RODRIGUEZ",
-        "KATHERINE ESCOBAR LIÑAN",
-        "LUISA ADRIANA BRIASCO BARRIOS",
-        "MANUEL DAVID CAMPO SOLANO",
-        "MARÍA JOSÉ RODRÍGUEZ BATISTA",
-        "RONALD ANDRES HOYOS OROZCO",
-        "SHARITH CAROLINA CAÑIZARES RADA",
-        "SHENERY MICHELL ARTETA SANTIAGO",
-        "TALIANA NICOLL CASTRO MARMOL",
-        "VALERIE MARIN CASTRO",
-        "YERLI PATRICIA TOVAR MUÑOZ",
-        "YOHANDRY DE JESUS RUZ SANDOVAL",
-        "YOLAINE SOFIA CASTRO PEREZ",
-        "YURANIS VANESSA GUTIERREZ HOYOS",
-        "YURDANIS ANDREA CARMONA MARTINEZ",
-    ],
-    "DPM 10": [
-        "ALIRIO OTTONIEL RODRIGUEZ SEVILLA",
-        "ALISON VANESSA MARIÑO DÍAZ",
-        "ALVARO JOSE CABRERA GRANADOS",
-        "ASAEL JOSE GONZALEZ ZURITA",
-        "AURA TATIANA YIMIS ROMERO",
-        "CAROLAY JOHANNA DE LA HOZ RODRIGUEZ",
-        "CRISTIAN ANDRÉS PÉREZ CABEZA",
-        "CRISTIAN CAMILO MARQUEZ ARIZA",
-        "DANNA LUZ MOLINARES FILOTT",
-        "EDGAR ENRIQUE ESCOBAR TAPIA",
-        "EMMANUEL LOPEZ VALENCIA",
-        "HAROLD DANIEL SILVERA PACHECO",
-        "LEXIMAR SIRIANNYS PIRONA BLANCO",
-        "LISNEYS MARÍA NORIEGA CUETO",
-        "MARÍA CAMILA MONTENEGRO BLANCO",
-        "MARÍA CAROLINA RUIZ PÉREZ",
-        "MARÍA FERNANDA SANDOVAL MANOTAS",
-        "MARÍA VALENTINA DÍAZ GUERRERO",
-        "MARIANA MISHELL AMOR DONADO",
-        "NEIDER ISMAEL HURTADO PÉREZ",
-        "SANDY MICHELL PERALTA BERMEJO",
-        "SOFIA ISABEL VARGAS DE LA CRUZ",
-        "VALENTINA NICOLL OSORIO DE LA HOZ",
-        "YURLEIS PAOLA BARRIOS GUZMAN",
-    ],
+# Registro oficial de aprendices por ficha: (Tipo_Doc, Numero_Doc)
+REGISTRO_APRENDICES = {
+    "DPM 8": {
+        "ALEX DAVID SULBARAN PARRA": ("TI", "1143119925"),
+        "ALMARI GUADALUPE CHIRINO SÁNCHEZ": ("PPT", "1245839"),
+        "DARIANA LUCIA CONRADO GUTIERREZ": ("TI", "1146534724"),
+        "DEINER JOSE CABARCAS MANOTAS": ("TI", "1042258665"),
+        "DELIMAR MUÑOZ SILVA": ("TI", "1044637391"),
+        "EDUARDO CERVANTES ARRIETA": ("CC", "1043672942"),
+        "EILEEN SOFIA BUENO TOVAR": ("CC", "1043670875"),
+        "JOHAN JESUS DE LA HOZ SIERRA": ("TI", "1048212088"),
+        "JUAN CAMILO SILVA RODRIGUEZ": ("TI", "1043447645"),
+        "JUAN SEBASTIAN ESCOBAR MEDRANO": ("TI", "1023165201"),
+        "JUANA VALENTINA PRIMO SÁNCHEZ": ("TI", "1043145050"),
+        "KLEIVER MANUEL VERGARA BARRIOS": ("PPT", "6880799"),
+        "LUIS FERNANDO MONTES CONRADO": ("CC", "1041694262"),
+        "MARCELA PATRICIA PUA HERNANDEZ": ("TI", "1047226660"),
+        "MARIA JOSE RODRIGUEZ REINA": ("TI", "1048284486"),
+        "NATALIA GONZALEZ PRASCA": ("TI", "1043450151"),
+        "NERGELYS VANESSA PADILLA DICK": ("TI", "1043681831"),
+        "SAID MANUEL VIZCAINO DE LA ROSA": ("TI", "1048072488"),
+        "SAMUEL ELIAS ESCOBAR GAMARRA": ("TI", "1047045634"),
+        "SHARLOT DAYANA YEPES ARAUJO": ("TI", "1044218760"),
+        "SHELIANY SOFIA CALIZ MORELO": ("TI", "1045690967"),
+        "SOFIA VERGARA HAMBURGER": ("TI", "1042855994"),
+        "VALENTINA ZUÑIGA MENDOZA": ("TI", "1143123412"),
+        "YANIRES DAYANA CAMPO PEREZ": ("TI", "1194964245"),
+        "YEFERSON ENRIQUE CASTILLO GRUESO": ("TI", "1151473909"),
+        "YULITHZA PAOLA ORTIZ SANTODOMINGO": ("TI", "1047045932"),
+    },
+    "DPM 9": {
+        "ANA GABRIELA MARRIAGA PEDROZO": ("TI", "1048073607"),
+        "ANAYELIS GARCIA MORALES": ("TI", "1044633359"),
+        "ANGELA PAOLA GALVIS BARRIOS NUEVOS": ("TI", "1042259085"),
+        "ARIADNA DEL CARMEN TERÁN VILLAREAL": ("TI", "1043154619"),
+        "BETHSI LILIANA HERNANDEZ GOMEZ": ("TI", "1047046853"),
+        "BRANNIA MICHEL FERRER MONTERO": ("TI", "1043146984"),
+        "BRIANYS ANDREA FABREGAS CASTRO": ("TI", "1043152092"),
+        "CAMILA ANDREA DE LA OSSA MARQUEZ": ("TI", "1194964062"),
+        "DANIELA ALEXANDRA HERNANDEZ AHUMADA": ("TI", "1130271156"),
+        "DANIELA CAROLINA SALAZAR GOMEZ": ("TI", "1043449250"),
+        "ESTEBAN CAMILO ACOSTA CORONELL": ("TI", "1048284954"),
+        "ISACC DAVID REYES ROMERO": ("TI", "1048282108"),
+        "JOHAN SEBASTIAN MIRANDA HERRERA": ("TI", "1042855979"),
+        "KAREN DAYANA GIRALDO RODRIGUEZ": ("TI", "1143125559"),
+        "KATHERINE ESCOBAR LIÑAN": ("TI", "1043449729"),
+        "LUISA ADRIANA BRIASCO BARRIOS": ("CC", "1151474074"),
+        "MANUEL DAVID CAMPO SOLANO": ("CC", "1143117367"),
+        "MARIA JOSE RODRIGUEZ BATISTA": ("TI", "1130271157"),
+        "RONALD ANDRES HOYOS OROZCO": ("TI", "1044636242"),
+        "SHARITH CAROLINA CAÑIZARES RADA": ("CC", "1044613355"),
+        "SHENERY MICHELL ARTETA SANTIAGO": ("TI", "1042257987"),
+        "TALIANA NICOLL CASTRO MARMOL": ("TI", "1043451828"),
+        "VALERIE MARIN CASTRO": ("TI", "1043148878"),
+        "YERLI PATRICIA TOVAR MUÑOZ": ("TI", "1044631534"),
+        "YOHANDRY DE JESUS RUZ SANDOVAL": ("CC", "1043449703"),
+        "YOLAINE SOFIA CASTRO PEREZ": ("TI", "1043679030"),
+        "YURANIS VANESSA GUTIERREZ HOYOS": ("TI", "1048404503"),
+        "YURDANIS ANDREA CARMONA MARTINEZ": ("TI", "1127583258"),
+    },
+    "DPM 10": {
+        "ALIRIO OTTONIEL RODRIGUEZ SEVILLA": ("TI", "1042462967"),
+        "ALISON VANESSA MARIÑO DÍAZ": ("CC", "1080571259"),
+        "ALVARO JOSE CABRERA GRANADOS": ("CC", "1045230828"),
+        "ASAEL JOSE GONZALEZ ZURITA": ("TI", "1043150442"),
+        "AURA TATIANA YIMIS ROMERO": ("CC", "1042854773"),
+        "CAROLAY JOHANNA DE LA HOZ RODRIGUEZ": ("CC", "1048273628"),
+        "CRISTIAN ANDRES PEREZ CABEZA": ("TI", "1048281346"),
+        "CRISTIAN CAMILO MARQUEZ ARIZA": ("TI", "1043447565"),
+        "DANNA LUZ MOLINARES FILOTT": ("CC", "1043450501"),
+        "EDGAR ENRIQUE ESCOBAR TAPIA": ("CC", "1044628452"),
+        "EMMANUEL LOPEZ VALENCIA": ("TI", "1031941638"),
+        "HAROLD DANIEL SILVERA PACHECO": ("TI", "1130270814"),
+        "LEXIMAR SIRIANNYS PIRONA BLANCO": ("PPT", "6014426"),
+        "LISNEYS MARIA NORIEGA CUETO": ("TI", "1158463049"),
+        "MARÍA CAMILA MONTENEGRO BLANCO": ("TI", "1139429179"),
+        "MARIA CAROLINA RUIZ PEREZ": ("TI", "1048283931"),
+        "MARÍA FERNANDA SANDOVAL MANOTAS": ("TI", "1130270473"),
+        "MARÍA VALENTINA DÍAZ GUERRERO": ("TI", "1043450528"),
+        "MARIANA MISHELL AMOR DONADO": ("TI", "1048282464"),
+        "NEIDER ISMAEL HURTADO PEREZ": ("TI", "1043678960"),
+        "SANDY MICHELL PERALTA BERMEJO": ("CC", "1044625945"),
+        "SOFIA ISABEL VARGAS DE LA CRUZ": ("CC", "1139427083"),
+        "VALENTINA NICOLL OSORIO DE LA HOZ": ("TI", "1043145395"),
+        "YURLEIS PAOLA BARRIOS GUZMAN": ("TI", "1047046453"),
+    },
 }
+
+GRUPOS = {grupo: list(aprendices.keys()) for grupo, aprendices in REGISTRO_APRENDICES.items()}
 
 
 def inicializar_db():
@@ -128,7 +132,29 @@ def inicializar_db():
             archivo_blob BLOB
         )
     """)
-    # Migración segura si la tabla entregas ya existía sin las columnas de archivo
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS control_examen (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            activo INTEGER NOT NULL DEFAULT 0,
+            fin_timestamp REAL NOT NULL DEFAULT 0,
+            pin_aula TEXT NOT NULL DEFAULT 'SENA'
+        )
+    """)
+    cur.execute(
+        "INSERT OR IGNORE INTO control_examen (id, activo, fin_timestamp, pin_aula) VALUES (1, 0, 0, 'SENA')"
+    )
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS documentos_actualizados (
+            grupo TEXT NOT NULL,
+            aprendiz TEXT NOT NULL,
+            tipo_doc TEXT NOT NULL,
+            numero_doc TEXT NOT NULL,
+            fecha_actualizacion TEXT NOT NULL,
+            PRIMARY KEY (grupo, aprendiz)
+        )
+    """)
+
+    # Migración segura por si existe una base previa
     cur.execute("PRAGMA table_info(entregas)")
     columnas = {fila[1] for fila in cur.fetchall()}
     if "nombre_archivo" not in columnas:
@@ -139,50 +165,89 @@ def inicializar_db():
     conn.commit()
     conn.close()
 
+
+# --- GESTIÓN DE DOCUMENTOS (TI -> CC) ---
+def obtener_documento_vigente(grupo: str, aprendiz: str) -> tuple[str, str]:
+    """Devuelve (tipo_doc, numero_doc) vigente, priorizando actualizaciones aprobadas por el instructor."""
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT tipo_doc, numero_doc FROM documentos_actualizados WHERE grupo = ? AND aprendiz = ?",
+        (grupo, aprendiz),
+    )
+    fila = cur.fetchone()
+    conn.close()
+    if fila:
+        return fila[0], fila[1]
+    return REGISTRO_APRENDICES.get(grupo, {}).get(aprendiz, ("TI", ""))
+
+
+def actualizar_documento_aprendiz(grupo: str, aprendiz: str, nuevo_numero: str, nuevo_tipo: str = "CC"):
+    """Permite al instructor aprobar el cambio de TI a CC para que el aprendiz ingrese con su cédula."""
+    inicializar_db()
+    numero_limpio = str(nuevo_numero).strip().replace(".", "").replace(" ", "")
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute(
+        """
+        INSERT INTO documentos_actualizados (grupo, aprendiz, tipo_doc, numero_doc, fecha_actualizacion)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(grupo, aprendiz) DO UPDATE SET
+            tipo_doc = excluded.tipo_doc,
+            numero_doc = excluded.numero_doc,
+            fecha_actualizacion = excluded.fecha_actualizacion
+        """,
+        (grupo, aprendiz, nuevo_tipo, numero_limpio, datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+    )
+    conn.commit()
+    conn.close()
+
+
+def validar_credenciales_aprendiz(
+    grupo: str, aprendiz: str, tipo_ingresado: str, documento_ingresado: str
+) -> bool:
+    """Verifica que el tipo y número de documento coincidan con el registro oficial o la CC aprobada."""
+    tipo_vigente, doc_vigente = obtener_documento_vigente(grupo, aprendiz)
+    tipo_user = str(tipo_ingresado).strip().upper()
+    doc_user = str(documento_ingresado).strip().replace(".", "").replace(" ", "")
+    return bool(doc_vigente) and tipo_vigente == tipo_user and doc_vigente == doc_user
+
+
+# --- GESTIÓN DE PAREJAS ---
 def generar_parejas_grupo(
     grupo: str,
     ausentes: list[str] | None = None,
     forzar_nuevo: bool = False,
     semilla: int = 20261,
 ):
-    """
-    Genera las parejas de un grupo usando una semilla determinista.
-    Garantiza que todos los aprendices vean exactamente la misma pareja asignada,
-    incluso si el servidor se reinicia.
-    """
     inicializar_db()
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
 
     cur.execute("SELECT COUNT(*) FROM parejas WHERE grupo = ?", (grupo,))
-    existe = cur.fetchone()[0] > 0
-
-    if existe and not forzar_nuevo:
+    if cur.fetchone()[0] > 0 and not forzar_nuevo:
         conn.close()
         return
 
     cur.execute("DELETE FROM parejas WHERE grupo = ?", (grupo,))
-
     ausentes_set = set(ausentes or [])
-    disponibles = sorted([a for a in GRUPOS[grupo] if a not in ausentes_set])
+    disponibles = [a for a in GRUPOS[grupo] if a not in ausentes_set]
 
-    # Generador aleatorio con semilla fija por grupo: siempre da el mismo resultado
     rng = random.Random(f"{grupo}-{semilla}")
     rng.shuffle(disponibles)
 
-    for i in range(0, len(disponibles), 2):
-        a1 = disponibles[i]
-        if i + 1 < len(disponibles):
-            a2 = disponibles[i + 1]
-            cur.execute(
-                "INSERT INTO parejas (grupo, aprendiz_1, aprendiz_2, modalidad) VALUES (?, ?, ?, ?)",
-                (grupo, a1, a2, "PAREJA"),
-            )
-        else:
-            cur.execute(
-                "INSERT INTO parejas (grupo, aprendiz_1, aprendiz_2, modalidad) VALUES (?, ?, ?, ?)",
-                (grupo, a1, None, "INDIVIDUAL"),
-            )
+    for i in range(0, len(disponibles) - 1, 2):
+        cur.execute(
+            "INSERT INTO parejas (grupo, aprendiz_1, aprendiz_2, modalidad) VALUES (?, ?, ?, ?)",
+            (grupo, disponibles[i], disponibles[i + 1], "PAREJA"),
+        )
+
+    if len(disponibles) % 2 == 1:
+        cur.execute(
+            "INSERT INTO parejas (grupo, aprendiz_1, aprendiz_2, modalidad) VALUES (?, ?, ?, ?)",
+            (grupo, disponibles[-1], None, "INDIVIDUAL"),
+        )
 
     conn.commit()
     conn.close()
@@ -194,15 +259,11 @@ def asegurar_todas_las_parejas():
 
 
 def obtener_asignacion_aprendiz(grupo: str, aprendiz: str) -> dict:
-    asegurar_todas_las_parejas()
+    inicializar_db()
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
     cur.execute(
-        """
-        SELECT aprendiz_1, aprendiz_2, modalidad
-        FROM parejas
-        WHERE grupo = ? AND (aprendiz_1 = ? OR aprendiz_2 = ?)
-        """,
+        "SELECT aprendiz_1, aprendiz_2, modalidad FROM parejas WHERE grupo = ? AND (aprendiz_1 = ? OR aprendiz_2 = ?)",
         (grupo, aprendiz, aprendiz),
     )
     fila = cur.fetchone()
@@ -212,19 +273,18 @@ def obtener_asignacion_aprendiz(grupo: str, aprendiz: str) -> dict:
         return {"aprendiz_1": aprendiz, "aprendiz_2": None, "modalidad": "INDIVIDUAL"}
 
     a1, a2, mod = fila
-    if mod == "INDIVIDUAL" or not a2:
-        return {"aprendiz_1": a1, "aprendiz_2": None, "modalidad": "INDIVIDUAL"}
-
-    companero = a2 if a1 == aprendiz else a1
-    return {"aprendiz_1": aprendiz, "aprendiz_2": companero, "modalidad": "PAREJA"}
+    if mod == "PAREJA":
+        companero = a2 if a1 == aprendiz else a1
+        return {"aprendiz_1": aprendiz, "aprendiz_2": companero, "modalidad": "PAREJA"}
+    return {"aprendiz_1": aprendiz, "aprendiz_2": None, "modalidad": "INDIVIDUAL"}
 
 
 def obtener_tabla_parejas(grupo: str) -> pd.DataFrame:
-    asegurar_todas_las_parejas()
+    inicializar_db()
     conn = sqlite3.connect(DB_PATH)
     df = pd.read_sql_query(
-        "SELECT id AS '#', grupo AS Grupo, aprendiz_1 AS 'Aprendiz 1', "
-        "COALESCE(aprendiz_2, '— (Trabajo Individual)') AS 'Aprendiz 2', modalidad AS Modalidad "
+        "SELECT id AS Equipo, grupo AS Grupo, aprendiz_1 AS 'Integrante 1', "
+        "COALESCE(aprendiz_2, '--- (Individual) ---') AS 'Integrante 2', modalidad AS Modalidad "
         "FROM parejas WHERE grupo = ?",
         conn,
         params=(grupo,),
@@ -233,24 +293,93 @@ def obtener_tabla_parejas(grupo: str) -> pd.DataFrame:
     return df
 
 
+# --- CONTROL DE TEMPORIZADOR Y PIN DE AULA ---
+def configurar_temporizador(minutos: int, pin_aula: str):
+    inicializar_db()
+    fin_ts = time.time() + (minutos * 60)
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE control_examen SET activo = 1, fin_timestamp = ?, pin_aula = ? WHERE id = 1",
+        (fin_ts, pin_aula.strip().upper()),
+    )
+    conn.commit()
+    conn.close()
+
+
+def detener_temporizador():
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("UPDATE control_examen SET activo = 0, fin_timestamp = 0 WHERE id = 1")
+    conn.commit()
+    conn.close()
+
+
+def obtener_estado_examen() -> dict:
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("SELECT activo, fin_timestamp, pin_aula FROM control_examen WHERE id = 1")
+    activo, fin_ts, pin_aula = cur.fetchone()
+    conn.close()
+
+    segundos_restantes = max(0, int(fin_ts - time.time())) if activo else 0
+    abierto = bool(activo) and segundos_restantes > 0
+    return {
+        "abierto": abierto,
+        "segundos_restantes": segundos_restantes,
+        "pin_aula": pin_aula,
+    }
+
+
+# --- GESTIÓN DE ENTREGAS, BLOQUEO Y ZIP ---
 def ya_entrego(grupo: str, aprendiz: str) -> bool:
     inicializar_db()
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
     cur.execute(
+        "SELECT COUNT(*) FROM entregas WHERE grupo = ? AND (aprendiz_1 = ? OR aprendiz_2 = ?)",
+        (grupo, aprendiz, aprendiz),
+    )
+    existe = cur.fetchone()[0] > 0
+    conn.close()
+    return existe
+
+
+def obtener_entrega_aprendiz(grupo: str, aprendiz: str) -> dict | None:
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute(
         """
-        SELECT COUNT(*) FROM entregas
+        SELECT id, fecha_hora, aprendiz_1, aprendiz_2, modalidad,
+               nota_final, nota_maxima, nota_continua, nota_discreta, retroalimentacion
+        FROM entregas
         WHERE grupo = ? AND (aprendiz_1 = ? OR aprendiz_2 = ?)
+        ORDER BY id DESC LIMIT 1
         """,
         (grupo, aprendiz, aprendiz),
     )
-    count = cur.fetchone()[0]
+    fila = cur.fetchone()
     conn.close()
-    return count > 0
+    if not fila:
+        return None
+    return {
+        "id": fila[0],
+        "fecha_hora": fila[1],
+        "aprendiz_1": fila[2],
+        "aprendiz_2": fila[3],
+        "modalidad": fila[4],
+        "nota_final": fila[5],
+        "nota_maxima": fila[6],
+        "nota_continua": fila[7],
+        "nota_discreta": fila[8],
+        "retroalimentacion": fila[9],
+    }
 
 
 def guardar_entrega(registro: dict) -> list[str]:
-    """Guarda la entrega junto con el archivo .xlsx y devuelve alertas anti-plagio."""
     inicializar_db()
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
@@ -306,7 +435,6 @@ def guardar_entrega(registro: dict) -> list[str]:
 
 
 def obtener_todas_las_entregas() -> pd.DataFrame:
-    """Devuelve el consolidado de notas sin incluir los bytes binarios del Excel."""
     inicializar_db()
     conn = sqlite3.connect(DB_PATH)
     df = pd.read_sql_query(
@@ -324,8 +452,16 @@ def obtener_todas_las_entregas() -> pd.DataFrame:
     return df
 
 
+def eliminar_entrega(entrega_id: int):
+    inicializar_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM entregas WHERE id = ?", (entrega_id,))
+    conn.commit()
+    conn.close()
+
+
 def generar_zip_entregas(grupos_filtrados: list[str] | None = None) -> tuple[bytes, int]:
-    """Empaqueta en un .zip todos los archivos .xlsx entregados, organizados por carpeta de grupo."""
     inicializar_db()
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
@@ -365,11 +501,3 @@ def generar_zip_entregas(grupos_filtrados: list[str] | None = None) -> tuple[byt
             zf.writestr(nombre_en_zip, blob)
 
     return buffer_zip.getvalue(), len(filas)
-
-def eliminar_entrega(entrega_id: int):
-    """Elimina una entrega específica por su ID para permitir que el aprendiz vuelva a subir el archivo."""
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("DELETE FROM entregas WHERE id = ?", (entrega_id,))
-    conn.commit()
-    conn.close()
